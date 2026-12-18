@@ -419,27 +419,6 @@ input:focus {
   color: #fca5a5;
 }
 
-.history-bar {
-  display: flex;
-  gap: 3px;
-  align-items: center;
-}
-
-.tick {
-  width: 7px;
-  height: 20px;
-  border-radius: 2px;
-  background: var(--neutral-bg);
-}
-
-.tick.ok {
-  background: var(--ok);
-}
-
-.tick.err {
-  background: var(--err);
-}
-
 .empty-state {
   background: var(--surface);
   border: 1px dashed var(--border);

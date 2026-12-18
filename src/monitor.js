@@ -9,7 +9,6 @@ export const DEFAULT_TARGET = {
   enabled: true,
 };
 
-const MAX_HISTORY = 20;
 const MIN_INTERVAL_MINUTES = 1;
 const MAX_INTERVAL_MINUTES = 1440;
 
@@ -107,7 +106,6 @@ export class HealthMonitor {
               enabled: t.enabled !== false,
               createdAt: t.createdAt || new Date().toISOString(),
               lastCheck: t.lastCheck || null,
-              history: Array.isArray(t.history) ? t.history.slice(-MAX_HISTORY) : [],
             })),
           };
         }
@@ -124,7 +122,6 @@ export class HealthMonitor {
           intervalMinutes: this.defaultIntervalMinutes,
           createdAt: new Date().toISOString(),
           lastCheck: null,
-          history: [],
         },
       ],
     };
@@ -204,7 +201,6 @@ export class HealthMonitor {
       enabled: true,
       createdAt: new Date().toISOString(),
       lastCheck: null,
-      history: [],
     };
 
     this.state.targets.push(target);
@@ -360,10 +356,6 @@ export class HealthMonitor {
     }
 
     current.lastCheck = result;
-    current.history.push(result);
-    if (current.history.length > MAX_HISTORY) {
-      current.history = current.history.slice(-MAX_HISTORY);
-    }
     this.saveState();
 
     return this.serializeTarget(current);

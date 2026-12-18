@@ -9,7 +9,7 @@ Já inicia pré-cadastrado com:
 
 - Painel web simples para **cadastrar, pausar/ativar, testar agora e remover** links.
 - Ajuste do intervalo **individual por link** (em minutos, de `1` a `1440`, com sugestões rápidas e contagem regressiva por link).
-- Persistência em arquivo JSON (`./data/targets.json`) com histórico das últimas 20 verificações por link.
+- Persistência em arquivo JSON (`./data/targets.json`) com o último status (`lastCheck`) de cada link.
 - Logs claros no stdout (`docker logs -f health-render`).
 - Endpoint `/healthz` e `HEALTHCHECK` configurados no Docker.
 - Zero dependências externas de npm (imagem Alpine enxuta e build rápido).

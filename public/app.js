@@ -192,24 +192,6 @@ function getBadge(target) {
   return { label: 'ERRO', cls: 'badge-err' };
 }
 
-function renderHistory(history = []) {
-  const slots = 20;
-  const emptyCount = Math.max(0, slots - history.length);
-  const ticks = [];
-
-  for (let i = 0; i < emptyCount; i += 1) {
-    ticks.push('<span class="tick" title="Sem registro"></span>');
-  }
-
-  for (const item of history.slice(-slots)) {
-    const statusLabel = item.status ? `HTTP ${item.status}` : (item.error || 'Erro');
-    const title = `${formatDateTime(item.checkedAt)} — ${statusLabel} (${item.durationMs}ms)`;
-    ticks.push(`<span class="tick ${item.ok ? 'ok' : 'err'}" title="${escapeHtml(title)}"></span>`);
-  }
-
-  return `<div class="history-bar" aria-label="Últimas ${slots} verificações">${ticks.join('')}</div>`;
-}
-
 function formatInterval(minutes) {
   if (minutes < 60) return `${minutes} min`;
   const h = Math.floor(minutes / 60);
@@ -283,7 +265,6 @@ function render() {
               <span>Próximo: <strong data-role="next-run" data-next="${escapeHtml(target.nextRunAt || '')}" data-checking="${target.checking}" data-enabled="${target.enabled}">${escapeHtml(nextText)}</strong></span>
               ${errHtml}
             </div>
-            ${renderHistory(target.history)}
           </div>
           <div class="card-progress" aria-hidden="true">
             <div class="card-progress-fill" data-role="progress" data-next="${escapeHtml(target.nextRunAt || '')}" data-interval="${escapeHtml(target.intervalMinutes)}" data-enabled="${target.enabled}" style="width: ${progressPct}%"></div>

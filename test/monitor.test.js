@@ -111,8 +111,7 @@ test('HealthMonitor.pingTarget registra sucesso e falha corretamente', async () 
     assert.equal(r3.lastCheck.ok, false);
     assert.equal(r3.lastCheck.status, null);
     assert.match(r3.lastCheck.error, /ECONNREFUSED/);
-
-    assert.equal(r3.history.length, 3);
+    assert.equal('history' in r3, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
