@@ -148,6 +148,7 @@ export class HealthMonitor {
 
   getState() {
     return {
+      serverTime: new Date().toISOString(),
       intervalMinutes: this.state.intervalMinutes,
       nextRunAt: this.nextRunAt ? this.nextRunAt.toISOString() : null,
       targets: this.state.targets.map((t) => this.serializeTarget(t)),

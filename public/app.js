@@ -12,9 +12,11 @@ const pingAllBtn = document.getElementById('pingAllBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const toastEl = document.getElementById('toast');
 
-let currentState = { intervalMinutes: 10, nextRunAt: null, targets: [] };
+let currentState = { serverTime: null, intervalMinutes: 10, nextRunAt: null, targets: [] };
+let serverClockOffsetMs = 0;
 let toastTimer = null;
 let dueRefreshTimer = null;
+let dueRefreshDelayMs = 2000;
 
 function showToast(message, isError = false) {
   toastEl.textContent = message;
@@ -34,9 +36,17 @@ function escapeHtml(str) {
     .replaceAll("'", '&#39;');
 }
 
+function serverNow() {
+  return Date.now() + serverClockOffsetMs;
+}
+
+function toLocalDate(iso) {
+  return new Date(new Date(iso).getTime() - serverClockOffsetMs);
+}
+
 function formatDateTime(iso) {
   if (!iso) return 'Nunca';
-  return new Date(iso).toLocaleString('pt-BR', {
+  return toLocalDate(iso).toLocaleString('pt-BR', {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',
@@ -47,7 +57,7 @@ function formatDateTime(iso) {
 
 function formatTimeOnly(iso) {
   if (!iso) return '';
-  return new Date(iso).toLocaleTimeString('pt-BR', {
+  return toLocalDate(iso).toLocaleTimeString('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -56,7 +66,7 @@ function formatTimeOnly(iso) {
 
 function formatCountdown(nextRunAt) {
   if (!nextRunAt) return '--:--';
-  const diffSec = Math.max(0, Math.floor((new Date(nextRunAt).getTime() - Date.now()) / 1000));
+  const diffSec = Math.max(0, Math.floor((new Date(nextRunAt).getTime() - serverNow()) / 1000));
   const hours = Math.floor(diffSec / 3600);
   const mins = Math.floor((diffSec % 3600) / 60);
   const secs = diffSec % 60;
@@ -66,22 +76,24 @@ function formatCountdown(nextRunAt) {
 
 function scheduleDueRefresh() {
   if (dueRefreshTimer) return;
+  const delay = dueRefreshDelayMs;
+  dueRefreshDelayMs = Math.min(dueRefreshDelayMs * 1.5, 15000);
   dueRefreshTimer = setTimeout(async () => {
     dueRefreshTimer = null;
     await refreshState();
-  }, 1500);
+  }, delay);
 }
 
 function computeProgress(nextRunAt, intervalMinutes) {
   if (!nextRunAt || !intervalMinutes) return 0;
   const totalMs = intervalMinutes * 60 * 1000;
-  const remainingMs = new Date(nextRunAt).getTime() - Date.now();
+  const remainingMs = new Date(nextRunAt).getTime() - serverNow();
   const ratio = 1 - remainingMs / totalMs;
   return Math.max(0, Math.min(100, ratio * 100));
 }
 
 function updateCountdowns() {
-  const now = Date.now();
+  const now = serverNow();
   const enabledTargets = currentState.targets.filter((t) => t.enabled);
   const checkingTargets = currentState.targets.filter((t) => t.checking);
   let anyDue = false;
@@ -165,6 +177,12 @@ function updateCountdowns() {
 
   if (anyDue) {
     scheduleDueRefresh();
+  } else {
+    dueRefreshDelayMs = 2000;
+    if (dueRefreshTimer) {
+      clearTimeout(dueRefreshTimer);
+      dueRefreshTimer = null;
+    }
   }
 }
 
@@ -283,6 +301,9 @@ function render() {
 async function refreshState() {
   try {
     currentState = await api('/api/state');
+    if (currentState.serverTime) {
+      serverClockOffsetMs = new Date(currentState.serverTime).getTime() - Date.now();
+    }
     render();
     updateCountdowns();
   } catch (err) {
@@ -331,7 +352,11 @@ pingAllBtn.addEventListener('click', async () => {
   pingAllBtn.textContent = 'Testando...';
   try {
     currentState = await api('/api/ping-all', { method: 'POST' });
+    if (currentState.serverTime) {
+      serverClockOffsetMs = new Date(currentState.serverTime).getTime() - Date.now();
+    }
     render();
+    updateCountdowns();
     showToast('Verificação concluída em todos os links ativos.');
   } catch (err) {
     showToast(err.message, true);
