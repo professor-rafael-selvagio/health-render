@@ -12,5 +12,9 @@ services:
       INTERVAL_MINUTES: ${INTERVAL_MINUTES:-10}
       REQUEST_TIMEOUT_MS: ${REQUEST_TIMEOUT_MS:-45000}
       CHECK_ON_START: ${CHECK_ON_START:-true}
+      AUTH_USER: ${AUTH_USER:-}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
     volumes:
       - ./data:/app/data

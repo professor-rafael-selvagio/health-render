@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — health-render</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body class="login-page">
+  <main class="login-card panel">
+    <div class="title-row">
+      <span class="pulse-dot" aria-hidden="true"></span>
+      <h1>health-render</h1>
+    </div>
+    <p class="subtitle">Entre com suas credenciais para gerenciar os links monitorados.</p>
+
+    <form id="loginForm" class="login-form">
+      <div class="field">
+        <label for="emailInput">Usuário</label>
+        <input id="emailInput" name="user" type="email" autocomplete="username" required autofocus placeholder="usuario@exemplo.com" />
+      </div>
+      <div class="field">
+        <label for="passwordInput">Senha</label>
+        <input id="passwordInput" name="password" type="password" autocomplete="current-password" required placeholder="••••••••" />
+      </div>
+      <p id="loginError" class="login-error" role="alert"></p>
+      <button id="loginBtn" class="btn btn-primary login-btn" type="submit">Entrar</button>
+    </form>
+  </main>
+
+  <script>
+    const form = document.getElementById('loginForm');
+    const emailInput = document.getElementById('emailInput');
+    const passwordInput = document.getElementById('passwordInput');
+    const loginBtn = document.getElementById('loginBtn');
+    const loginError = document.getElementById('loginError');
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      loginError.textContent = '';
+      loginBtn.disabled = true;
+      loginBtn.textContent = 'Entrando...';
+
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            user: emailInput.value.trim(),
+            password: passwordInput.value,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || 'Usuário ou senha inválidos.');
+        }
+        window.location.href = '/';
+      } catch (err) {
+        loginError.textContent = err.message;
+        passwordInput.value = '';
+        passwordInput.focus();
+      } finally {
+        loginBtn.disabled = false;
+        loginBtn.textContent = 'Entrar';
+      }
+    });
+  </script>
+</body>
+</html>

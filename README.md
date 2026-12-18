@@ -19,6 +19,9 @@ Já inicia pré-cadastrado com:
 ```bash
 git clone https://github.com/professor-rafael-selvagio/health-render.git
 cd health-render
+cp .env.example .env
+# Edite o .env e defina AUTH_USER, AUTH_PASSWORD (e PORT, se desejar)
+nano .env
 docker compose up -d --build
 ```
 
@@ -75,6 +78,10 @@ Veja [.env.example](.env.example):
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
 | `PORT` | `3000` | Porta HTTP do servidor |
+| `AUTH_USER` | *(vazio)* | Usuário (e-mail) para login no painel web (obrigatório) |
+| `AUTH_PASSWORD` | *(vazio)* | Senha para login no painel web (obrigatória) |
+| `SESSION_SECRET` | *(aleatório)* | Segredo HMAC para assinar a sessão (opcional; manter fixo preserva o login após restart) |
+| `COOKIE_SECURE` | `false` | Use `true` se o painel for acessado apenas via HTTPS |
 | `INTERVAL_MINUTES` | `10` | Intervalo inicial em minutos entre os GETs (1 a 1440) |
 | `REQUEST_TIMEOUT_MS` | `45000` | Tempo máximo de espera por requisição GET (ms) |
 | `CHECK_ON_START` | `true` | Executa um GET imediato ao iniciar o container |

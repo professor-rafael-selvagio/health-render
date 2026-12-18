@@ -7,6 +7,7 @@ const urlInput = document.getElementById('urlInput');
 const intervalForm = document.getElementById('intervalForm');
 const intervalInput = document.getElementById('intervalInput');
 const pingAllBtn = document.getElementById('pingAllBtn');
+const logoutBtn = document.getElementById('logoutBtn');
 const toastEl = document.getElementById('toast');
 
 let currentState = { intervalMinutes: 10, nextRunAt: null, targets: [] };
@@ -56,6 +57,10 @@ async function api(path, options = {}) {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   });
+  if (response.status === 401) {
+    window.location.href = '/login';
+    throw new Error('Sessão expirada. Faça login novamente.');
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(data.error || `Erro HTTP ${response.status}`);
@@ -198,6 +203,15 @@ intervalForm.addEventListener('submit', async (event) => {
     showToast(err.message, true);
   } finally {
     submitBtn.disabled = false;
+  }
+});
+
+logoutBtn.addEventListener('click', async () => {
+  logoutBtn.disabled = true;
+  try {
+    await fetch('/api/logout', { method: 'POST' });
+  } finally {
+    window.location.href = '/login';
   }
 });
 

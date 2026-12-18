@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HealthMonitor } from './monitor.js';
+import { createAuth } from './auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,6 +15,10 @@ const DATA_FILE = process.env.DATA_FILE || path.resolve(__dirname, '../data/targ
 const INTERVAL_MINUTES = Number(process.env.INTERVAL_MINUTES) || 10;
 const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS) || 45000;
 const CHECK_ON_START = process.env.CHECK_ON_START !== 'false';
+const AUTH_USER = process.env.AUTH_USER || '';
+const AUTH_PASSWORD = process.env.AUTH_PASSWORD || '';
+const SESSION_SECRET = process.env.SESSION_SECRET || '';
+const COOKIE_SECURE = process.env.COOKIE_SECURE === 'true';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -92,22 +97,73 @@ function serveStatic(res, pathname) {
   res.end(content);
 }
 
-export function createAppServer(monitor) {
+function isSecureRequest(req) {
+  if (COOKIE_SECURE) return true;
+  const proto = req.headers['x-forwarded-proto'];
+  return typeof proto === 'string' && proto.split(',')[0].trim() === 'https';
+}
+
+function redirect(res, location) {
+  res.writeHead(302, { Location: location, 'Cache-Control': 'no-store' });
+  res.end();
+}
+
+export function createAppServer(monitor, auth) {
   return http.createServer(async (req, res) => {
     const method = req.method || 'GET';
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = url.pathname;
 
     try {
+      // Healthcheck público para o Docker (sem expor dados sensíveis)
       if (method === 'GET' && pathname === '/healthz') {
-        const state = monitor.getState();
         return sendJson(res, 200, {
           status: 'ok',
           uptimeSeconds: Math.floor(process.uptime()),
-          intervalMinutes: state.intervalMinutes,
-          targetsCount: state.targets.length,
-          nextRunAt: state.nextRunAt,
         });
+      }
+
+      // Rotas públicas de autenticação e estilo
+      if (method === 'GET' && pathname === '/style.css') {
+        return serveStatic(res, '/style.css');
+      }
+
+      if (method === 'GET' && pathname === '/login') {
+        if (auth && auth.getSession(req)) {
+          return redirect(res, '/');
+        }
+        return serveStatic(res, '/login.html');
+      }
+
+      if (method === 'POST' && pathname === '/api/login') {
+        if (!auth || !auth.isConfigured()) {
+          return sendJson(res, 503, { error: 'Autenticação não configurada no servidor (defina AUTH_USER e AUTH_PASSWORD no .env).' });
+        }
+        const body = await readJsonBody(req);
+        if (!auth.verifyCredentials(body.user, body.password)) {
+          return sendJson(res, 401, { error: 'Usuário ou senha inválidos.' });
+        }
+        const token = auth.createSessionToken();
+        res.setHeader('Set-Cookie', auth.buildSessionCookie(token, { secure: isSecureRequest(req) }));
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (method === 'POST' && pathname === '/api/logout') {
+        if (auth) {
+          res.setHeader('Set-Cookie', auth.buildClearCookie({ secure: isSecureRequest(req) }));
+        }
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // Proteção de todas as demais rotas
+      if (auth) {
+        const session = auth.getSession(req);
+        if (!session) {
+          if (pathname.startsWith('/api/')) {
+            return sendJson(res, 401, { error: 'Não autenticado.' });
+          }
+          return redirect(res, '/login');
+        }
       }
 
       if (method === 'GET' && pathname === '/api/state') {
@@ -184,7 +240,17 @@ if (process.argv[1] === __filename) {
     requestTimeoutMs: REQUEST_TIMEOUT_MS,
   });
 
-  const server = createAppServer(monitor);
+  const auth = createAuth({
+    user: AUTH_USER,
+    password: AUTH_PASSWORD,
+    secret: SESSION_SECRET,
+  });
+
+  if (!auth.isConfigured()) {
+    console.warn('AVISO: AUTH_USER e/ou AUTH_PASSWORD não configurados. Defina no .env para permitir login no painel.');
+  }
+
+  const server = createAppServer(monitor, auth);
 
   server.listen(PORT, HOST, () => {
     console.log(`health-render rodando em http://${HOST}:${PORT}`);
