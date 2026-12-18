@@ -1,6 +1,9 @@
 const targetsList = document.getElementById('targetsList');
 const summaryText = document.getElementById('summaryText');
+const countdownBox = document.getElementById('countdownBox');
 const countdownEl = document.getElementById('countdown');
+const countdownClockEl = document.getElementById('countdownClock');
+const countdownTargetEl = document.getElementById('countdownTarget');
 const addForm = document.getElementById('addForm');
 const nameInput = document.getElementById('nameInput');
 const urlInput = document.getElementById('urlInput');
@@ -11,6 +14,7 @@ const toastEl = document.getElementById('toast');
 
 let currentState = { intervalMinutes: 10, nextRunAt: null, targets: [] };
 let toastTimer = null;
+let dueRefreshTimer = null;
 
 function showToast(message, isError = false) {
   toastEl.textContent = message;
@@ -41,6 +45,15 @@ function formatDateTime(iso) {
   });
 }
 
+function formatTimeOnly(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleTimeString('pt-BR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
 function formatCountdown(nextRunAt) {
   if (!nextRunAt) return '--:--';
   const diffSec = Math.max(0, Math.floor((new Date(nextRunAt).getTime() - Date.now()) / 1000));
@@ -49,6 +62,110 @@ function formatCountdown(nextRunAt) {
   const secs = diffSec % 60;
   const pad = (n) => String(n).padStart(2, '0');
   return hours > 0 ? `${pad(hours)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+function scheduleDueRefresh() {
+  if (dueRefreshTimer) return;
+  dueRefreshTimer = setTimeout(async () => {
+    dueRefreshTimer = null;
+    await refreshState();
+  }, 1500);
+}
+
+function computeProgress(nextRunAt, intervalMinutes) {
+  if (!nextRunAt || !intervalMinutes) return 0;
+  const totalMs = intervalMinutes * 60 * 1000;
+  const remainingMs = new Date(nextRunAt).getTime() - Date.now();
+  const ratio = 1 - remainingMs / totalMs;
+  return Math.max(0, Math.min(100, ratio * 100));
+}
+
+function updateCountdowns() {
+  const now = Date.now();
+  const enabledTargets = currentState.targets.filter((t) => t.enabled);
+  const checkingTargets = currentState.targets.filter((t) => t.checking);
+  let anyDue = false;
+
+  // Atualiza contador global do topo
+  if (checkingTargets.length > 0) {
+    countdownBox.className = 'countdown-box running';
+    countdownEl.textContent = 'Executando...';
+    countdownClockEl.textContent = '';
+    countdownTargetEl.textContent = checkingTargets.length === 1
+      ? checkingTargets[0].name
+      : `${checkingTargets.length} links em verificação`;
+    anyDue = true;
+  } else if (enabledTargets.length === 0) {
+    countdownBox.className = 'countdown-box idle';
+    countdownEl.textContent = 'Pausado';
+    countdownClockEl.textContent = '';
+    countdownTargetEl.textContent = currentState.targets.length === 0
+      ? 'Nenhum link cadastrado'
+      : 'Nenhum link ativo';
+  } else {
+    const scheduled = enabledTargets
+      .filter((t) => t.nextRunAt)
+      .sort((a, b) => new Date(a.nextRunAt).getTime() - new Date(b.nextRunAt).getTime());
+
+    if (scheduled.length === 0) {
+      countdownBox.className = 'countdown-box idle';
+      countdownEl.textContent = '--:--';
+      countdownClockEl.textContent = '';
+      countdownTargetEl.textContent = 'Aguardando agendamento';
+    } else {
+      const firstTime = new Date(scheduled[0].nextRunAt).getTime();
+      const sameBatch = scheduled.filter((t) => Math.abs(new Date(t.nextRunAt).getTime() - firstTime) < 1500);
+      const diffMs = firstTime - now;
+
+      if (diffMs <= 0) {
+        countdownBox.className = 'countdown-box running';
+        countdownEl.textContent = 'Executando...';
+        countdownClockEl.textContent = '';
+        anyDue = true;
+      } else {
+        countdownBox.className = 'countdown-box';
+        countdownEl.textContent = formatCountdown(scheduled[0].nextRunAt);
+        countdownClockEl.textContent = `às ${formatTimeOnly(scheduled[0].nextRunAt)}`;
+      }
+
+      const label = sameBatch.length === 1
+        ? sameBatch[0].name
+        : `${sameBatch.length} links (${sameBatch.map((t) => t.name).join(', ')})`;
+      countdownTargetEl.textContent = label;
+      countdownTargetEl.title = label;
+    }
+  }
+
+  // Atualiza contador e barra de progresso de cada card
+  for (const el of targetsList.querySelectorAll('[data-role="next-run"]')) {
+    const next = el.dataset.next;
+    const isChecking = el.dataset.checking === 'true';
+    const isEnabled = el.dataset.enabled === 'true';
+    if (isChecking) {
+      el.textContent = 'Executando...';
+      anyDue = true;
+    } else if (!isEnabled) {
+      el.textContent = 'Pausado';
+    } else if (!next) {
+      el.textContent = '—';
+    } else if (new Date(next).getTime() <= now) {
+      el.textContent = 'Executando...';
+      anyDue = true;
+    } else {
+      el.textContent = `em ${formatCountdown(next)} (${formatTimeOnly(next)})`;
+    }
+  }
+
+  for (const bar of targetsList.querySelectorAll('[data-role="progress"]')) {
+    const next = bar.dataset.next;
+    const interval = Number(bar.dataset.interval);
+    const isEnabled = bar.dataset.enabled === 'true';
+    bar.style.width = isEnabled ? `${computeProgress(next, interval).toFixed(1)}%` : '0%';
+  }
+
+  if (anyDue) {
+    scheduleDueRefresh();
+  }
 }
 
 async function api(path, options = {}) {
@@ -126,7 +243,10 @@ function render() {
       const statusText = last ? (last.status ? `HTTP ${last.status}` : 'Falha') : '—';
       const latencyText = last ? `${last.durationMs} ms` : '—';
       const checkedText = last ? formatDateTime(last.checkedAt) : 'Ainda não testado';
-      const nextText = target.enabled ? formatCountdown(target.nextRunAt) : '—';
+      const nextText = target.checking
+        ? 'Executando...'
+        : (!target.enabled ? 'Pausado' : (target.nextRunAt ? `em ${formatCountdown(target.nextRunAt)} (${formatTimeOnly(target.nextRunAt)})` : '—'));
+      const progressPct = target.enabled ? computeProgress(target.nextRunAt, target.intervalMinutes).toFixed(1) : '0';
       const intervalVal = editingCardId === target.id ? editingValue : target.intervalMinutes;
       const errHtml = last && !last.ok && last.error
         ? `<span class="err-text">Erro: ${escapeHtml(last.error)}</span>`
@@ -160,10 +280,13 @@ function render() {
               <span>Tempo: <strong>${escapeHtml(latencyText)}</strong></span>
               <span>Frequência: <strong>${escapeHtml(formatInterval(target.intervalMinutes))}</strong></span>
               <span>Último GET: <strong>${escapeHtml(checkedText)}</strong></span>
-              <span>Próximo: <strong data-role="next-run" data-next="${escapeHtml(target.nextRunAt || '')}">${escapeHtml(nextText)}</strong></span>
+              <span>Próximo: <strong data-role="next-run" data-next="${escapeHtml(target.nextRunAt || '')}" data-checking="${target.checking}" data-enabled="${target.enabled}">${escapeHtml(nextText)}</strong></span>
               ${errHtml}
             </div>
             ${renderHistory(target.history)}
+          </div>
+          <div class="card-progress" aria-hidden="true">
+            <div class="card-progress-fill" data-role="progress" data-next="${escapeHtml(target.nextRunAt || '')}" data-interval="${escapeHtml(target.intervalMinutes)}" data-enabled="${target.enabled}" style="width: ${progressPct}%"></div>
           </div>
         </article>
       `;
@@ -180,7 +303,7 @@ async function refreshState() {
   try {
     currentState = await api('/api/state');
     render();
-    countdownEl.textContent = formatCountdown(currentState.nextRunAt);
+    updateCountdowns();
   } catch (err) {
     console.error(err);
   }
@@ -283,13 +406,7 @@ targetsList.addEventListener('click', async (event) => {
   }
 });
 
-setInterval(() => {
-  countdownEl.textContent = formatCountdown(currentState.nextRunAt);
-  for (const el of targetsList.querySelectorAll('[data-role="next-run"]')) {
-    const next = el.dataset.next;
-    el.textContent = next ? formatCountdown(next) : '—';
-  }
-}, 1000);
+setInterval(updateCountdowns, 1000);
 
 setInterval(refreshState, 15000);
 refreshState();

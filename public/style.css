@@ -82,24 +82,64 @@ h1 {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 8px 14px;
+  padding: 10px 14px;
   display: flex;
   flex-direction: column;
-  min-width: 132px;
-  text-align: right;
+  gap: 2px;
+  min-width: 220px;
+  max-width: 280px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.countdown-box.running {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.08), var(--surface));
+}
+
+.countdown-box.idle {
+  opacity: 0.78;
+}
+
+.countdown-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
 }
 
 .countdown-box .label {
-  font-size: 0.72rem;
+  font-size: 0.69rem;
   color: var(--muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+}
+
+.countdown-clock {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: #93c5fd;
 }
 
 .countdown-box strong {
   font-family: var(--mono);
-  font-size: 1.05rem;
-  margin-top: 2px;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.countdown-box.running strong {
+  color: var(--warn);
+  font-size: 1rem;
+}
+
+.countdown-target {
+  font-size: 0.76rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .panel {
@@ -213,6 +253,8 @@ input:focus {
 }
 
 .card {
+  position: relative;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -220,6 +262,26 @@ input:focus {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.card-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(37, 51, 82, 0.5);
+}
+
+.card-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #3b82f6, #60a5fa);
+  transition: width 0.9s linear;
+}
+
+.card.paused .card-progress-fill {
+  background: var(--neutral);
 }
 
 .card.paused {
@@ -453,6 +515,7 @@ input:focus {
   }
 
   .countdown-box {
-    text-align: left;
+    max-width: none;
+    width: 100%;
   }
 }

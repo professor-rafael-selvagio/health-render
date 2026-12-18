@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>health-render — Monitor de Links</title>
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style.css?v=2" />
 </head>
 <body>
   <div class="container">
@@ -17,9 +17,13 @@
         <p class="subtitle">Executa requisições GET periódicas para manter serviços ativos e monitorar disponibilidade.</p>
       </div>
       <div class="header-actions">
-        <div class="countdown-box">
-          <span class="label">Próxima execução</span>
+        <div id="countdownBox" class="countdown-box">
+          <div class="countdown-top">
+            <span class="label">Próxima execução</span>
+            <span id="countdownClock" class="countdown-clock"></span>
+          </div>
           <strong id="countdown">--:--</strong>
+          <span id="countdownTarget" class="countdown-target">Carregando...</span>
         </div>
         <button id="pingAllBtn" class="btn btn-secondary" type="button">Testar todos</button>
         <button id="logoutBtn" class="btn btn-secondary" type="button">Sair</button>
@@ -65,6 +69,6 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="assertive"></div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=2"></script>
 </body>
 </html>
