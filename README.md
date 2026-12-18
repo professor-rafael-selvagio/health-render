@@ -8,7 +8,7 @@ Já inicia pré-cadastrado com:
 ## Funcionalidades
 
 - Painel web simples para **cadastrar, pausar/ativar, testar agora e remover** links.
-- Ajuste do intervalo global (em minutos, padrão `10`) direto pelo painel ou via variável de ambiente.
+- Ajuste do intervalo **individual por link** (em minutos, de `1` a `1440`, com sugestões rápidas e contagem regressiva por link).
 - Persistência em arquivo JSON (`./data/targets.json`) com histórico das últimas 20 verificações por link.
 - Logs claros no stdout (`docker logs -f health-render`).
 - Endpoint `/healthz` e `HEALTHCHECK` configurados no Docker.
@@ -59,10 +59,10 @@ docker run -d \
 
 ## Como rodar localmente (sem Docker)
 
-Requer Node.js 20 ou superior:
+Requer Node.js 20 ou superior. Crie o `.env` (`cp .env.example .env`) e rode:
 
 ```bash
-npm start
+npm run dev
 ```
 
 Rodar os testes:

@@ -43,19 +43,29 @@ test('HealthMonitor cria estado inicial com SENAI Telemetry e persiste alteraç�
     assert.equal(initial.targets.length, 1);
     assert.equal(initial.targets[0].url, DEFAULT_TARGET.url);
 
-    const added = monitor.addTarget({ name: 'Outro', url: 'https://example.com/health' });
+    const added = monitor.addTarget({ name: 'Outro', url: 'https://example.com/health', intervalMinutes: 5 });
     assert.equal(added.name, 'Outro');
+    assert.equal(added.intervalMinutes, 5);
     assert.throws(() => monitor.addTarget({ url: 'https://example.com/health' }));
+    assert.throws(() => monitor.addTarget({ url: 'https://example.com/invalid', intervalMinutes: 0 }));
 
     monitor.setIntervalMinutes(15);
-    monitor.updateTarget(added.id, { enabled: false });
+    monitor.updateTarget(added.id, { enabled: false, intervalMinutes: 30 });
 
     // Recarrega do disco para validar persistência
     const reloaded = new HealthMonitor({ dataFile: file, logger: silentLogger });
     const state = reloaded.getState();
     assert.equal(state.intervalMinutes, 15);
     assert.equal(state.targets.length, 2);
-    assert.equal(state.targets.find((t) => t.id === added.id).enabled, false);
+    const reloadedAdded = state.targets.find((t) => t.id === added.id);
+    assert.equal(reloadedAdded.enabled, false);
+    assert.equal(reloadedAdded.intervalMinutes, 30);
+    // O link padrão manteve seu próprio intervalo de 10 min
+    assert.equal(state.targets.find((t) => t.id === DEFAULT_TARGET.id).intervalMinutes, 10);
+
+    // applyToAll atualiza todos os links existentes
+    reloaded.setIntervalMinutes(20, { applyToAll: true });
+    assert.equal(reloaded.getState().targets.every((t) => t.intervalMinutes === 20), true);
 
     assert.equal(reloaded.removeTarget(added.id), true);
     assert.equal(reloaded.removeTarget('inexistente'), false);

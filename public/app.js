@@ -4,8 +4,7 @@ const countdownEl = document.getElementById('countdown');
 const addForm = document.getElementById('addForm');
 const nameInput = document.getElementById('nameInput');
 const urlInput = document.getElementById('urlInput');
-const intervalForm = document.getElementById('intervalForm');
-const intervalInput = document.getElementById('intervalInput');
+const newIntervalInput = document.getElementById('newIntervalInput');
 const pingAllBtn = document.getElementById('pingAllBtn');
 const logoutBtn = document.getElementById('logoutBtn');
 const toastEl = document.getElementById('toast');
@@ -94,20 +93,31 @@ function renderHistory(history = []) {
   return `<div class="history-bar" aria-label="Últimas ${slots} verificações">${ticks.join('')}</div>`;
 }
 
+function formatInterval(minutes) {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}min`;
+}
+
 function render() {
-  const { targets, intervalMinutes } = currentState;
+  const { targets } = currentState;
   const activeCount = targets.filter((t) => t.enabled).length;
   const onlineCount = targets.filter((t) => t.enabled && t.lastCheck?.ok).length;
 
-  summaryText.textContent = `${targets.length} link(s) cadastrado(s) • ${activeCount} ativo(s) • ${onlineCount} online • a cada ${intervalMinutes} min`;
-  if (document.activeElement !== intervalInput) {
-    intervalInput.value = intervalMinutes;
-  }
+  summaryText.textContent = `${targets.length} link(s) cadastrado(s) • ${activeCount} ativo(s) • ${onlineCount} online`;
 
   if (targets.length === 0) {
     targetsList.innerHTML = '<div class="empty-state">Nenhum link cadastrado ainda. Adicione uma URL acima para iniciar o monitoramento.</div>';
     return;
   }
+
+  // Preserva o valor se o usuário estiver editando o intervalo de algum card
+  const activeEl = document.activeElement;
+  const editingCardId = activeEl?.matches?.('input[data-role="interval"]')
+    ? activeEl.closest('.card')?.dataset.id
+    : null;
+  const editingValue = editingCardId ? activeEl.value : null;
 
   targetsList.innerHTML = targets
     .map((target) => {
@@ -116,6 +126,8 @@ function render() {
       const statusText = last ? (last.status ? `HTTP ${last.status}` : 'Falha') : '—';
       const latencyText = last ? `${last.durationMs} ms` : '—';
       const checkedText = last ? formatDateTime(last.checkedAt) : 'Ainda não testado';
+      const nextText = target.enabled ? formatCountdown(target.nextRunAt) : '—';
+      const intervalVal = editingCardId === target.id ? editingValue : target.intervalMinutes;
       const errHtml = last && !last.ok && last.error
         ? `<span class="err-text">Erro: ${escapeHtml(last.error)}</span>`
         : '';
@@ -131,6 +143,12 @@ function render() {
               <a class="card-url" href="${escapeHtml(target.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(target.url)}</a>
             </div>
             <div class="card-actions">
+              <label class="card-interval" title="Intervalo entre requisições GET (em minutos)">
+                <span>A cada</span>
+                <input type="number" min="1" max="1440" list="intervalPresets" data-role="interval" value="${escapeHtml(intervalVal)}" aria-label="Intervalo em minutos para ${escapeHtml(target.name)}" />
+                <span>min</span>
+              </label>
+              <button class="btn btn-secondary btn-sm" data-action="save-interval" title="Salvar novo intervalo">Salvar</button>
               <button class="btn btn-secondary btn-sm" data-action="ping" ${target.checking ? 'disabled' : ''}>Testar agora</button>
               <button class="btn btn-secondary btn-sm" data-action="toggle">${target.enabled ? 'Pausar' : 'Ativar'}</button>
               <button class="btn btn-danger btn-sm" data-action="delete">Remover</button>
@@ -140,7 +158,9 @@ function render() {
             <div class="meta">
               <span>Status: <strong>${escapeHtml(statusText)}</strong></span>
               <span>Tempo: <strong>${escapeHtml(latencyText)}</strong></span>
+              <span>Frequência: <strong>${escapeHtml(formatInterval(target.intervalMinutes))}</strong></span>
               <span>Último GET: <strong>${escapeHtml(checkedText)}</strong></span>
+              <span>Próximo: <strong data-role="next-run" data-next="${escapeHtml(target.nextRunAt || '')}">${escapeHtml(nextText)}</strong></span>
               ${errHtml}
             </div>
             ${renderHistory(target.history)}
@@ -149,6 +169,11 @@ function render() {
       `;
     })
     .join('');
+
+  if (editingCardId) {
+    const restored = targetsList.querySelector(`.card[data-id="${CSS.escape(editingCardId)}"] input[data-role="interval"]`);
+    if (restored) restored.focus();
+  }
 }
 
 async function refreshState() {
@@ -172,33 +197,15 @@ addForm.addEventListener('submit', async (event) => {
       body: JSON.stringify({
         name: nameInput.value.trim(),
         url: urlInput.value.trim(),
+        intervalMinutes: Number(newIntervalInput.value),
       }),
     });
     nameInput.value = '';
     urlInput.value = '';
+    newIntervalInput.value = currentState.intervalMinutes || 10;
     showToast('Link cadastrado! Executando o primeiro GET...');
     await refreshState();
     setTimeout(refreshState, 2500);
-  } catch (err) {
-    showToast(err.message, true);
-  } finally {
-    submitBtn.disabled = false;
-  }
-});
-
-intervalForm.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const submitBtn = intervalForm.querySelector('button[type="submit"]');
-  submitBtn.disabled = true;
-
-  try {
-    const minutes = Number(intervalInput.value);
-    await api('/api/settings', {
-      method: 'PATCH',
-      body: JSON.stringify({ intervalMinutes: minutes }),
-    });
-    showToast(`Intervalo atualizado para ${minutes} minuto(s).`);
-    await refreshState();
   } catch (err) {
     showToast(err.message, true);
   } finally {
@@ -242,7 +249,15 @@ targetsList.addEventListener('click', async (event) => {
 
   btn.disabled = true;
   try {
-    if (action === 'ping') {
+    if (action === 'save-interval') {
+      const input = card.querySelector('input[data-role="interval"]');
+      const minutes = Number(input?.value);
+      await api(`/api/targets/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ intervalMinutes: minutes }),
+      });
+      showToast(`Intervalo de "${target?.name || 'link'}" atualizado para ${formatInterval(minutes)}.`);
+    } else if (action === 'ping') {
       btn.textContent = 'Testando...';
       await api(`/api/targets/${encodeURIComponent(id)}/ping`, { method: 'POST' });
       showToast(`GET executado em ${target?.name || 'link'}.`);
@@ -270,6 +285,10 @@ targetsList.addEventListener('click', async (event) => {
 
 setInterval(() => {
   countdownEl.textContent = formatCountdown(currentState.nextRunAt);
+  for (const el of targetsList.querySelectorAll('[data-role="next-run"]')) {
+    const next = el.dataset.next;
+    el.textContent = next ? formatCountdown(next) : '—';
+  }
 }, 1000);
 
 setInterval(refreshState, 15000);

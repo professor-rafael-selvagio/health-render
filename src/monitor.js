@@ -75,8 +75,10 @@ export class HealthMonitor {
     this.logger = logger;
 
     this.state = this.loadState();
+    this.started = false;
     this.timer = null;
     this.nextRunAt = null;
+    this.nextRuns = new Map();
     this.inFlight = new Set();
   }
 
@@ -89,14 +91,19 @@ export class HealthMonitor {
         const raw = fs.readFileSync(this.dataFile, 'utf8');
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.targets)) {
+          const fallbackInterval = parsed.intervalMinutes
+            ? normalizeInterval(parsed.intervalMinutes)
+            : this.defaultIntervalMinutes;
+
           return {
-            intervalMinutes: parsed.intervalMinutes
-              ? normalizeInterval(parsed.intervalMinutes)
-              : this.defaultIntervalMinutes,
+            intervalMinutes: fallbackInterval,
             targets: parsed.targets.map((t) => ({
               id: String(t.id || crypto.randomUUID()),
               name: String(t.name || defaultNameFromUrl(t.url)),
               url: normalizeUrl(t.url),
+              intervalMinutes: t.intervalMinutes !== undefined
+                ? normalizeInterval(t.intervalMinutes)
+                : fallbackInterval,
               enabled: t.enabled !== false,
               createdAt: t.createdAt || new Date().toISOString(),
               lastCheck: t.lastCheck || null,
@@ -114,6 +121,7 @@ export class HealthMonitor {
       targets: [
         {
           ...DEFAULT_TARGET,
+          intervalMinutes: this.defaultIntervalMinutes,
           createdAt: new Date().toISOString(),
           lastCheck: null,
           history: [],
@@ -132,34 +140,57 @@ export class HealthMonitor {
     fs.renameSync(tmpFile, this.dataFile);
   }
 
+  serializeTarget(target) {
+    const nextRun = this.nextRuns.get(target.id);
+    return {
+      ...target,
+      checking: this.inFlight.has(target.id),
+      nextRunAt: target.enabled && nextRun ? nextRun.toISOString() : null,
+    };
+  }
+
   getState() {
     return {
       intervalMinutes: this.state.intervalMinutes,
       nextRunAt: this.nextRunAt ? this.nextRunAt.toISOString() : null,
-      targets: this.state.targets.map((t) => ({
-        ...t,
-        checking: this.inFlight.has(t.id),
-      })),
+      targets: this.state.targets.map((t) => this.serializeTarget(t)),
     };
   }
 
-  setIntervalMinutes(value) {
+  setIntervalMinutes(value, { applyToAll = false } = {}) {
     const minutes = normalizeInterval(value);
     this.state.intervalMinutes = minutes;
+
+    if (applyToAll) {
+      const now = Date.now();
+      for (const target of this.state.targets) {
+        target.intervalMinutes = minutes;
+        if (this.started && target.enabled) {
+          this.nextRuns.set(target.id, new Date(now + minutes * 60 * 1000));
+        }
+      }
+    }
+
     this.saveState();
-    if (this.timer) {
+    if (this.started) {
       this.scheduleNext();
     }
-    this.logger.log(`[${formatLogTime()}] Intervalo atualizado para ${minutes} minuto(s).`);
+    this.logger.log(
+      `[${formatLogTime()}] Intervalo padrão atualizado para ${minutes} minuto(s)${applyToAll ? ' (aplicado a todos os links)' : ''}.`
+    );
     return minutes;
   }
 
-  addTarget({ name, url }) {
+  addTarget({ name, url, intervalMinutes }) {
     const normalizedUrl = normalizeUrl(url);
     const duplicate = this.state.targets.find((t) => t.url === normalizedUrl);
     if (duplicate) {
       throw new Error('Essa URL já está cadastrada.');
     }
+
+    const cleanInterval = intervalMinutes !== undefined && intervalMinutes !== null && intervalMinutes !== ''
+      ? normalizeInterval(intervalMinutes)
+      : this.state.intervalMinutes;
 
     const cleanName = typeof name === 'string' && name.trim()
       ? name.trim().slice(0, 80)
@@ -169,6 +200,7 @@ export class HealthMonitor {
       id: crypto.randomUUID(),
       name: cleanName,
       url: normalizedUrl,
+      intervalMinutes: cleanInterval,
       enabled: true,
       createdAt: new Date().toISOString(),
       lastCheck: null,
@@ -177,8 +209,16 @@ export class HealthMonitor {
 
     this.state.targets.push(target);
     this.saveState();
-    this.logger.log(`[${formatLogTime()}] Link cadastrado: ${target.name} (${target.url})`);
-    return { ...target, checking: false };
+
+    if (this.started && target.enabled) {
+      this.nextRuns.set(target.id, new Date(Date.now() + target.intervalMinutes * 60 * 1000));
+      this.scheduleNext();
+    }
+
+    this.logger.log(
+      `[${formatLogTime()}] Link cadastrado: ${target.name} (${target.url}) — a cada ${target.intervalMinutes} min`
+    );
+    return this.serializeTarget(target);
   }
 
   updateTarget(id, patch) {
@@ -186,6 +226,9 @@ export class HealthMonitor {
     if (!target) {
       return null;
     }
+
+    let intervalChanged = false;
+    let enabledChanged = false;
 
     if (patch.url !== undefined) {
       const normalizedUrl = normalizeUrl(patch.url);
@@ -201,13 +244,37 @@ export class HealthMonitor {
       target.name = trimmed ? trimmed.slice(0, 80) : defaultNameFromUrl(target.url);
     }
 
+    if (patch.intervalMinutes !== undefined) {
+      const nextInterval = normalizeInterval(patch.intervalMinutes);
+      if (nextInterval !== target.intervalMinutes) {
+        target.intervalMinutes = nextInterval;
+        intervalChanged = true;
+      }
+    }
+
     if (patch.enabled !== undefined) {
-      target.enabled = Boolean(patch.enabled);
+      const nextEnabled = Boolean(patch.enabled);
+      if (nextEnabled !== target.enabled) {
+        target.enabled = nextEnabled;
+        enabledChanged = true;
+      }
     }
 
     this.saveState();
-    this.logger.log(`[${formatLogTime()}] Link atualizado: ${target.name} (ativo=${target.enabled})`);
-    return { ...target, checking: this.inFlight.has(target.id) };
+
+    if (this.started && (intervalChanged || enabledChanged)) {
+      if (target.enabled) {
+        this.nextRuns.set(target.id, new Date(Date.now() + target.intervalMinutes * 60 * 1000));
+      } else {
+        this.nextRuns.delete(target.id);
+      }
+      this.scheduleNext();
+    }
+
+    this.logger.log(
+      `[${formatLogTime()}] Link atualizado: ${target.name} (ativo=${target.enabled}, intervalo=${target.intervalMinutes} min)`
+    );
+    return this.serializeTarget(target);
   }
 
   removeTarget(id) {
@@ -216,7 +283,11 @@ export class HealthMonitor {
       return false;
     }
     const [removed] = this.state.targets.splice(index, 1);
+    this.nextRuns.delete(id);
     this.saveState();
+    if (this.started) {
+      this.scheduleNext();
+    }
     this.logger.log(`[${formatLogTime()}] Link removido: ${removed.name} (${removed.url})`);
     return true;
   }
@@ -228,7 +299,7 @@ export class HealthMonitor {
     }
 
     if (this.inFlight.has(id)) {
-      return { ...target, checking: true };
+      return this.serializeTarget(target);
     }
 
     this.inFlight.add(id);
@@ -295,7 +366,7 @@ export class HealthMonitor {
     }
     this.saveState();
 
-    return { ...current, checking: false };
+    return this.serializeTarget(current);
   }
 
   async pingAllEnabled() {
@@ -313,25 +384,63 @@ export class HealthMonitor {
       this.timer = null;
     }
 
-    const delayMs = this.state.intervalMinutes * 60 * 1000;
-    this.nextRunAt = new Date(Date.now() + delayMs);
+    let earliest = null;
+    for (const target of this.state.targets) {
+      if (!target.enabled) continue;
+      const next = this.nextRuns.get(target.id);
+      if (!next) continue;
+      if (!earliest || next.getTime() < earliest.getTime()) {
+        earliest = next;
+      }
+    }
+
+    if (!earliest) {
+      this.nextRunAt = null;
+      return;
+    }
+
+    this.nextRunAt = earliest;
+    const delayMs = Math.max(0, earliest.getTime() - Date.now());
     const scheduled = setTimeout(async () => {
-      await this.pingAllEnabled();
-      if (this.timer === scheduled) {
+      const now = Date.now();
+      const due = [];
+
+      for (const target of this.state.targets) {
+        if (!target.enabled) continue;
+        const next = this.nextRuns.get(target.id);
+        if (next && next.getTime() <= now + 50) {
+          due.push(target.id);
+          this.nextRuns.set(target.id, new Date(now + target.intervalMinutes * 60 * 1000));
+        }
+      }
+
+      if (this.timer === scheduled && this.started) {
         this.scheduleNext();
       }
-    }, delayMs);
-    this.timer = scheduled;
 
+      if (due.length > 0) {
+        await Promise.all(due.map((id) => this.pingTarget(id)));
+      }
+    }, delayMs);
+
+    this.timer = scheduled;
     if (typeof this.timer.unref === 'function') {
       this.timer.unref();
     }
   }
 
   start({ checkOnStart = true } = {}) {
+    this.started = true;
+    const now = Date.now();
+    this.nextRuns.clear();
+    for (const target of this.state.targets) {
+      if (target.enabled) {
+        this.nextRuns.set(target.id, new Date(now + target.intervalMinutes * 60 * 1000));
+      }
+    }
     this.scheduleNext();
     this.logger.log(
-      `[${formatLogTime()}] Monitor iniciado. Intervalo: ${this.state.intervalMinutes} min. Links cadastrados: ${this.state.targets.length}.`
+      `[${formatLogTime()}] Monitor iniciado. Intervalo padrão: ${this.state.intervalMinutes} min. Links cadastrados: ${this.state.targets.length}.`
     );
     if (checkOnStart) {
       void this.pingAllEnabled();
@@ -339,10 +448,12 @@ export class HealthMonitor {
   }
 
   stop() {
+    this.started = false;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
     this.nextRunAt = null;
+    this.nextRuns.clear();
   }
 }

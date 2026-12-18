@@ -172,7 +172,11 @@ export function createAppServer(monitor, auth) {
 
       if (method === 'POST' && pathname === '/api/targets') {
         const body = await readJsonBody(req);
-        const created = monitor.addTarget({ name: body.name, url: body.url });
+        const created = monitor.addTarget({
+          name: body.name,
+          url: body.url,
+          intervalMinutes: body.intervalMinutes,
+        });
         // Dispara uma verificação inicial em segundo plano para feedback rápido
         void monitor.pingTarget(created.id);
         return sendJson(res, 201, { ...created, checking: true });
@@ -185,7 +189,9 @@ export function createAppServer(monitor, auth) {
 
       if (method === 'PATCH' && pathname === '/api/settings') {
         const body = await readJsonBody(req);
-        const intervalMinutes = monitor.setIntervalMinutes(body.intervalMinutes);
+        const intervalMinutes = monitor.setIntervalMinutes(body.intervalMinutes, {
+          applyToAll: Boolean(body.applyToAll),
+        });
         return sendJson(res, 200, { intervalMinutes, nextRunAt: monitor.getState().nextRunAt });
       }
 

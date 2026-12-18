@@ -26,7 +26,7 @@
       </div>
     </header>
 
-    <section class="panel controls-grid">
+    <section class="panel">
       <form id="addForm" class="add-form">
         <div class="field">
           <label for="nameInput">Nome (opcional)</label>
@@ -36,16 +36,24 @@
           <label for="urlInput">URL para GET</label>
           <input id="urlInput" name="url" type="url" required placeholder="https://seu-app.onrender.com/health" />
         </div>
+        <div class="field">
+          <label for="newIntervalInput">A cada (min)</label>
+          <input id="newIntervalInput" name="intervalMinutes" type="number" min="1" max="1440" value="10" list="intervalPresets" required />
+        </div>
         <button class="btn btn-primary" type="submit">Adicionar link</button>
       </form>
-
-      <form id="intervalForm" class="interval-form">
-        <div class="field">
-          <label for="intervalInput">Intervalo (min)</label>
-          <input id="intervalInput" name="intervalMinutes" type="number" min="1" max="1440" value="10" required />
-        </div>
-        <button class="btn btn-secondary" type="submit">Salvar</button>
-      </form>
+      <datalist id="intervalPresets">
+        <option value="1" label="1 min"></option>
+        <option value="5" label="5 min"></option>
+        <option value="10" label="10 min"></option>
+        <option value="15" label="15 min"></option>
+        <option value="30" label="30 min"></option>
+        <option value="60" label="1 hora"></option>
+        <option value="180" label="3 horas"></option>
+        <option value="360" label="6 horas"></option>
+        <option value="720" label="12 horas"></option>
+        <option value="1440" label="24 horas"></option>
+      </datalist>
     </section>
 
     <section class="summary-bar">
