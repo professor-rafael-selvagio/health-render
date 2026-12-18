@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>health-render — Monitor de Links</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <div class="title-row">
+          <span class="pulse-dot" aria-hidden="true"></span>
+          <h1>health-render</h1>
+        </div>
+        <p class="subtitle">Executa requisições GET periódicas para manter serviços ativos e monitorar disponibilidade.</p>
+      </div>
+      <div class="header-actions">
+        <div class="countdown-box">
+          <span class="label">Próxima execução</span>
+          <strong id="countdown">--:--</strong>
+        </div>
+        <button id="pingAllBtn" class="btn btn-secondary" type="button">Testar todos</button>
+      </div>
+    </header>
+
+    <section class="panel controls-grid">
+      <form id="addForm" class="add-form">
+        <div class="field">
+          <label for="nameInput">Nome (opcional)</label>
+          <input id="nameInput" name="name" type="text" maxlength="80" placeholder="Ex.: SENAI Telemetry" />
+        </div>
+        <div class="field field-url">
+          <label for="urlInput">URL para GET</label>
+          <input id="urlInput" name="url" type="url" required placeholder="https://seu-app.onrender.com/health" />
+        </div>
+        <button class="btn btn-primary" type="submit">Adicionar link</button>
+      </form>
+
+      <form id="intervalForm" class="interval-form">
+        <div class="field">
+          <label for="intervalInput">Intervalo (min)</label>
+          <input id="intervalInput" name="intervalMinutes" type="number" min="1" max="1440" value="10" required />
+        </div>
+        <button class="btn btn-secondary" type="submit">Salvar</button>
+      </form>
+    </section>
+
+    <section class="summary-bar">
+      <span id="summaryText">Carregando...</span>
+      <span class="hint">Atualização automática a cada 15s</span>
+    </section>
+
+    <main id="targetsList" class="targets-list" aria-live="polite"></main>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="assertive"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

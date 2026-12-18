@@ -1,0 +1,202 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { HealthMonitor } from './monitor.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PUBLIC_DIR = path.resolve(__dirname, '../public');
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const DATA_FILE = process.env.DATA_FILE || path.resolve(__dirname, '../data/targets.json');
+const INTERVAL_MINUTES = Number(process.env.INTERVAL_MINUTES) || 10;
+const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS) || 45000;
+const CHECK_ON_START = process.env.CHECK_ON_START !== 'false';
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+function readJsonBody(req, maxBytes = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    let total = 0;
+    const chunks = [];
+
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(Object.assign(new Error('Corpo da requisição muito grande.'), { statusCode: 413 }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+
+    req.on('end', () => {
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(Object.assign(new Error('JSON inválido.'), { statusCode: 400 }));
+      }
+    });
+
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(res, pathname) {
+  const safePath = pathname === '/' ? '/index.html' : pathname;
+  const resolved = path.resolve(PUBLIC_DIR, `.${safePath}`);
+
+  if (!resolved.startsWith(PUBLIC_DIR)) {
+    res.writeHead(403);
+    res.end('Forbidden');
+    return;
+  }
+
+  if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {
+    res.writeHead(404);
+    res.end('Not Found');
+    return;
+  }
+
+  const ext = path.extname(resolved);
+  const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const content = fs.readFileSync(resolved);
+  res.writeHead(200, {
+    'Content-Type': contentType,
+    'Content-Length': content.length,
+    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+  });
+  res.end(content);
+}
+
+export function createAppServer(monitor) {
+  return http.createServer(async (req, res) => {
+    const method = req.method || 'GET';
+    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const pathname = url.pathname;
+
+    try {
+      if (method === 'GET' && pathname === '/healthz') {
+        const state = monitor.getState();
+        return sendJson(res, 200, {
+          status: 'ok',
+          uptimeSeconds: Math.floor(process.uptime()),
+          intervalMinutes: state.intervalMinutes,
+          targetsCount: state.targets.length,
+          nextRunAt: state.nextRunAt,
+        });
+      }
+
+      if (method === 'GET' && pathname === '/api/state') {
+        return sendJson(res, 200, monitor.getState());
+      }
+
+      if (method === 'POST' && pathname === '/api/targets') {
+        const body = await readJsonBody(req);
+        const created = monitor.addTarget({ name: body.name, url: body.url });
+        // Dispara uma verificação inicial em segundo plano para feedback rápido
+        void monitor.pingTarget(created.id);
+        return sendJson(res, 201, { ...created, checking: true });
+      }
+
+      if (method === 'POST' && pathname === '/api/ping-all') {
+        await monitor.pingAllEnabled();
+        return sendJson(res, 200, monitor.getState());
+      }
+
+      if (method === 'PATCH' && pathname === '/api/settings') {
+        const body = await readJsonBody(req);
+        const intervalMinutes = monitor.setIntervalMinutes(body.intervalMinutes);
+        return sendJson(res, 200, { intervalMinutes, nextRunAt: monitor.getState().nextRunAt });
+      }
+
+      const targetPingMatch = pathname.match(/^\/api\/targets\/([^/]+)\/ping$/);
+      if (method === 'POST' && targetPingMatch) {
+        const id = decodeURIComponent(targetPingMatch[1]);
+        const updated = await monitor.pingTarget(id);
+        if (!updated) {
+          return sendJson(res, 404, { error: 'Link não encontrado.' });
+        }
+        return sendJson(res, 200, updated);
+      }
+
+      const targetMatch = pathname.match(/^\/api\/targets\/([^/]+)$/);
+      if (targetMatch) {
+        const id = decodeURIComponent(targetMatch[1]);
+
+        if (method === 'PATCH') {
+          const body = await readJsonBody(req);
+          const updated = monitor.updateTarget(id, body);
+          if (!updated) {
+            return sendJson(res, 404, { error: 'Link não encontrado.' });
+          }
+          return sendJson(res, 200, updated);
+        }
+
+        if (method === 'DELETE') {
+          const removed = monitor.removeTarget(id);
+          if (!removed) {
+            return sendJson(res, 404, { error: 'Link não encontrado.' });
+          }
+          return sendJson(res, 200, { ok: true });
+        }
+      }
+
+      if (method === 'GET') {
+        return serveStatic(res, pathname);
+      }
+
+      return sendJson(res, 405, { error: 'Método não permitido.' });
+    } catch (err) {
+      const statusCode = err.statusCode || 400;
+      return sendJson(res, statusCode, { error: err.message || 'Erro interno.' });
+    }
+  });
+}
+
+if (process.argv[1] === __filename) {
+  const monitor = new HealthMonitor({
+    dataFile: DATA_FILE,
+    defaultIntervalMinutes: INTERVAL_MINUTES,
+    requestTimeoutMs: REQUEST_TIMEOUT_MS,
+  });
+
+  const server = createAppServer(monitor);
+
+  server.listen(PORT, HOST, () => {
+    console.log(`health-render rodando em http://${HOST}:${PORT}`);
+    monitor.start({ checkOnStart: CHECK_ON_START });
+  });
+
+  const shutdown = (signal) => {
+    console.log(`Recebido ${signal}, encerrando...`);
+    monitor.stop();
+    server.close(() => process.exit(0));
+  };
+
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}

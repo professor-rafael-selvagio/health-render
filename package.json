@@ -1,0 +1,15 @@
+{
+  "name": "health-render",
+  "version": "1.0.0",
+  "description": "Serviço leve em Docker para executar requisições GET periódicas (keep-alive / health check) em URLs cadastradas.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}
